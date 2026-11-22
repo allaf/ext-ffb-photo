@@ -32,7 +32,7 @@ fonctionnement sur l’extranet.
 4. Renseigner l’URL Apps Script terminant par `/exec` et le jeton API.
 5. Cliquer sur **Enregistrer**, puis sur **Tester Apps Script**.
 6. Ouvrir la popup de l’extension, puis cliquer sur
-   **Traiter les demandes en attente**.
+   **Traiter les photos en attente**.
 
 L’extension n’effectue aucune vérification automatique. Chaque clic dans la
 popup envoie une seule requête `pendingJobs`, traite uniquement les demandes
