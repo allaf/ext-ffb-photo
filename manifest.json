@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "FFBoxe - Outils club",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "Télécharge les photos FFBoxe, synchronise les palmarès BA avec Google Sheets et remplit les inscriptions préparées.",
   "permissions": [
     "menus",
     "downloads",
     "notifications",
     "storage",
-    "tabs"
+    "tabs",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://extranet.ffboxe.com/*",

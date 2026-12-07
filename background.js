@@ -37,7 +37,9 @@ browser.menus.onClicked.addListener(async (info, tab) => {
       const matches = await searchDoctorRpps(name);
 
       if (matches.length === 1) {
-        await notify("Numéro RPPS trouvé", `${name} : ${matches[0]}`);
+        const rpps = matches[0];
+        await navigator.clipboard.writeText(rpps);
+        await notify("RPPS copié", `${rpps} — prêt à coller avec Ctrl+V.`);
       } else {
         await notify(
             "Recherche RPPS",
@@ -62,7 +64,11 @@ browser.menus.onClicked.addListener(async (info, tab) => {
     });
 
     if (!picture?.ok) {
-      throw new Error(picture?.error || "Photo introuvable sur cette fiche.");
+      await notify(
+          "Téléchargement impossible",
+          picture?.error || "Photo introuvable sur cette fiche."
+      );
+      return;
     }
 
     await browser.downloads.download({
@@ -120,6 +126,7 @@ async function processPendingJobsOnce() {
         ok: false,
         configurationMissing: true,
         error: "Configure l’URL Apps Script et le jeton dans les préférences."
+
       };
     }
 
@@ -129,7 +136,7 @@ async function processPendingJobsOnce() {
 
     for (let index = 0; index < pending.length; index += MAX_PARALLEL_JOBS) {
       const batch = pending.slice(index, index + MAX_PARALLEL_JOBS);
-      const results = await Promise.all(
+      const results = await Promise.all(// NOSONAR — attendre la fin du lot pour rester à 3 photos en parallèle.
         batch.map((job) => processSheetJob(job, settings))
       );
 
@@ -223,15 +230,16 @@ async function fillPendingRegistration() {
     const settings = await loadSettings();
 
     if (!settings.appsScriptUrl || !settings.apiToken) {
-      throw new Error("Configure l’URL Apps Script et le jeton dans les préférences.");
+      return {ok: false, error: "Configure l’URL Apps Script et le jeton dans les préférences."};
     }
 
     const registration = await getPendingRegistration(settings);
 
     if (!registration) {
-      throw new Error(
-        "Aucune inscription FFB préparée. Prépare d’abord une ligne ENFANTS dans Google Sheets."
-      );
+      return {
+        ok: false,
+        error: "Aucune inscription FFB préparée. Prépare d’abord une ligne ENFANTS dans Google Sheets."
+      };
     }
 
     const tabs = await browser.tabs.query({
@@ -241,7 +249,7 @@ async function fillPendingRegistration() {
     const tab = tabs[0];
 
     if (!tab?.id || !tab.url?.startsWith("https://extranet.ffboxe.com/")) {
-      throw new Error("Ouvre le formulaire d’inscription FFBoxe dans l’onglet actif.");
+      return {ok: false, error: "Ouvre le formulaire d’inscription FFBoxe dans l’onglet actif."};
     }
 
     const result = await browser.tabs.sendMessage(tab.id, {
@@ -250,7 +258,7 @@ async function fillPendingRegistration() {
     });
 
     if (!result?.ok) {
-      throw new Error(result?.error || "Le formulaire n’a pas pu être rempli.");
+      return {ok: false, error: result?.error || "Le formulaire n’a pas pu être rempli."};
     }
 
     return result;
@@ -408,7 +416,11 @@ function blobToBase64(blob) {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Lecture de l’image impossible."));
     reader.onload = () => {
-      const dataUrl = String(reader.result || "");
+      const dataUrl = reader.result;
+      if (typeof dataUrl !== "string") {
+        reject(new Error("Le résultat de lecture de l’image n’est pas une URL de données."));
+        return;
+      }
       resolve(dataUrl.substring(dataUrl.indexOf(",") + 1));
     };
     reader.readAsDataURL(blob);
@@ -452,18 +464,19 @@ async function processPendingPalmaresOnce() {
     const settings = await loadSettings();
 
     if (!settings.appsScriptUrl || !settings.apiToken) {
-      throw new Error(
-          "Configure l’URL Apps Script et le jeton dans les préférences."
-      );
+      return {
+        ok: false,
+        error: "Configure l’URL Apps Script et le jeton dans les préférences."
+      };
     }
 
     const jobs = await getPendingPalmares(settings);
     let processed = 0;
     let failed = 0;
 
-    // Traitement séquentiel : une fiche bloquée ne bloque pas toute la file.
+    // Traite une seule fiche à la fois pour limiter les requêtes simultanées.
     for (const job of jobs) {
-      const result = await processPalmaresJob(job, settings);
+      const result = await processPalmaresJob(job, settings); // NOSONAR — une seule fiche à la fois.
 
       if (result.ok) {
         processed += 1;
@@ -672,3 +685,69 @@ browser.menus.onShown.addListener(async (info, tab) => {
   await browser.menus.update("search-rpps", { visible: Boolean(name) });
   await browser.menus.refresh();
 });
+
+
+async function searchDoctorRpps(selectedName) {
+  const name = selectedName.trim().replace(/^(?:dr\.?|docteur)\s+/i, "");
+  const parts = name.split(/\s+/);
+  const given = parts.length > 1 ? parts.shift() : "";
+  const family = parts.join(" ");
+
+  if (!family) return [];
+
+  const { ansApiKey } = await browser.storage.local.get({ ansApiKey: "" });
+  if (!ansApiKey) {
+    throw new Error("Renseigne la clé Annuaire Santé dans les préférences.");
+  }
+
+  const url = new URL("https://gateway.api.esante.gouv.fr/fhir/v2/Practitioner");
+  url.searchParams.set("name:family", family);
+  if (given) url.searchParams.set("name:given", given);
+  url.searchParams.set("qualification-code", "10");
+  url.searchParams.set("_count", "25");
+
+  const response = await fetch(url, {
+    headers: {
+      "ESANTE-API-KEY": ansApiKey,
+      Accept: "application/fhir+json"
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(15000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Annuaire Santé : erreur HTTP ${response.status}.`);
+  }
+
+  const bundle = await response.json();
+
+  if (bundle.link?.some(({ relation }) => relation === "next")) {
+    throw new Error("Trop de résultats. Sélectionne le prénom et le nom complets.");
+  }
+
+  const numbers = new Set();
+
+  for (const { resource } of bundle.entry ?? []) {
+    if (resource?.resourceType !== "Practitioner") continue;
+    const rpps = getRpps(resource);
+    if (rpps) numbers.add(rpps);
+  }
+
+  return [...numbers];
+}
+
+function getRpps(practitioner) {
+  const identifiers = practitioner.identifier ?? [];
+
+  const explicit = identifiers.find(({ type, value }) =>
+      /^\d{11}$/.test(value) &&
+      type?.coding?.some(({ code }) => code === "RPPS")
+  );
+  if (explicit) return explicit.value;
+
+  const nationalId = identifiers.find(({ system, value }) =>
+      system === "urn:oid:1.2.250.1.71.4.2.1" &&
+      /^8\d{11}$/.test(value)
+  );
+  return nationalId?.value.slice(1);
+}
