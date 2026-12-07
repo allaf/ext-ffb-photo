@@ -43,7 +43,8 @@ testButton.addEventListener("click", async () => {
 async function restoreSettings() {
   const settings = await browser.storage.local.get({
     appsScriptUrl: "",
-    apiToken: ""
+    apiToken: "",
+    ansApiKey: ""
   });
 
   for (const [key, value] of Object.entries(settings)) {
@@ -59,7 +60,8 @@ function readForm() {
 
   return {
     appsScriptUrl: String(formData.get("appsScriptUrl") || "").trim(),
-    apiToken: String(formData.get("apiToken") || "").trim()
+    apiToken: String(formData.get("apiToken") || "").trim(),
+    ansApiKey: String(formData.get("ansApiKey") || "").trim()
   };
 }
 

@@ -1,5 +1,21 @@
 const PICTURE_SELECTOR = "img.border-white.rounded-circle";
 
+
+// listener right-click search rpps
+browser.runtime.onMessage.addListener((message) => {
+  if (message?.type !== "GET_SELECTED_DOCTOR") return;
+
+  const input = browser.menus.getTargetElement(message.targetElementId);
+
+  if (!input?.matches('input[type="text"][name$="_certificat_medecin"]')) {
+    return Promise.resolve("");
+  }
+
+  return Promise.resolve(
+      input.value.slice(input.selectionStart, input.selectionEnd).trim()
+  );
+});
+
 browser.runtime.onMessage.addListener((message) => {
   if (message?.type === "GET_LICENSEE_PICTURE") {
     return Promise.resolve(getLicenseePicture());
