@@ -16,9 +16,42 @@ browser.runtime.onInstalled.addListener(async () => {
     contexts: ["page", "image"],
     documentUrlPatterns: [PROFILE_URL_PATTERN]
   });
+
+  browser.menus.create({
+    id: "search-rpps",
+    title: "Rechercher le RPPS",
+    contexts: ["editable"],
+    documentUrlPatterns: ["https://extranet.ffboxe.com/*"],
+    visible: false
+  });
+
 });
 
 browser.menus.onClicked.addListener(async (info, tab) => {
+
+  if (info.menuItemId === "search-rpps") {
+    const name = await getSelectedDoctor(info, tab);
+    if (!name) return;
+
+    try {
+      const matches = await searchDoctorRpps(name);
+
+      if (matches.length === 1) {
+        await notify("Numéro RPPS trouvé", `${name} : ${matches[0]}`);
+      } else {
+        await notify(
+            "Recherche RPPS",
+            matches.length
+                ? "Plusieurs médecins correspondent. Aucun numéro n’a été choisi."
+                : "Aucun médecin trouvé pour ce nom."
+        );
+      }
+    } catch (error) {
+      await notify("Recherche RPPS impossible", error.message);
+    }
+    return;
+  }
+
   if (info.menuItemId !== MENU_ID || !tab?.id) {
     return;
   }
@@ -611,3 +644,31 @@ function parsePalmaresDocument(doc) {
 
   return `${wins}-${losses}-${draws} (${fights} cbts)`;
 }
+
+
+async function getSelectedDoctor(info, tab) {
+  if (tab?.id == null || info.targetElementId == null || !info.editable) {
+    return "";
+  }
+
+  return browser.tabs.sendMessage(tab.id, {
+    type: "GET_SELECTED_DOCTOR",
+    targetElementId: info.targetElementId
+  }, { frameId: info.frameId ?? 0 }).catch(() => "");
+}
+
+let rppsMenuVersion = 0;
+
+browser.menus.onHidden.addListener(() => {
+  rppsMenuVersion += 1;
+  void browser.menus.update("search-rpps", { visible: false });
+});
+
+browser.menus.onShown.addListener(async (info, tab) => {
+  const version = ++rppsMenuVersion;
+  const name = await getSelectedDoctor(info, tab);
+  if (version !== rppsMenuVersion) return;
+
+  await browser.menus.update("search-rpps", { visible: Boolean(name) });
+  await browser.menus.refresh();
+});

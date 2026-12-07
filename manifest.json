@@ -13,7 +13,8 @@
   "host_permissions": [
     "https://extranet.ffboxe.com/*",
     "https://script.google.com/*",
-    "https://script.googleusercontent.com/*"
+    "https://script.googleusercontent.com/*",
+    "https://gateway.api.esante.gouv.fr/*"
   ],
   "background": {
     "scripts": [
