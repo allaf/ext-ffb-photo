@@ -50,16 +50,19 @@ function getLicenseePicture() {
 }
 
 async function fillFfbRegistration(data) {
-  try {
-    if (!data) {
-      throw new Error("Aucune donnée d’inscription reçue.");
-    }
 
-    if (!document.querySelector("#mainForm")) {
-      throw new Error(
-        "Le formulaire d’inscription FFBoxe n’est pas ouvert dans cet onglet."
-      );
-    }
+  if (!data) {
+    return { ok: false, error: "Aucune donnée d’inscription reçue." };
+  }
+
+  if (!document.querySelector("#mainForm")) {
+    return {
+      ok: false,
+      error: "Le formulaire d’inscription FFBoxe n’est pas ouvert dans cet onglet."
+    };
+  }
+
+  try {
 
     setValue('select[name="civilite"]', 'M');
     setValue('input[name="nom"]', data.lastName);
