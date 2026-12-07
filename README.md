@@ -46,3 +46,8 @@ automatique.
 
 Le clic droit continue d’enregistrer uniquement en local. Il ne crée aucun
 fichier Drive et ne modifie pas le Google Sheet.
+
+
+# test
+
+TMPDIR=/home/alex/snap/firefox/common/web-ext-tmp   npx web-ext run   --firefox=/usr/local/bin/firefox   --firefox-profile=/home/alex/snap/firefox/common/.mozilla/firefox/f1d2zksv.webext   --verbose

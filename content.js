@@ -61,8 +61,6 @@ async function fillFfbRegistration(data) {
       );
     }
 
-    setValue('select[name="ddn_lieu_pays"]', '250');
-    //setValue('select[name="id_departement_naissance"]', '35');
     setValue('select[name="civilite"]', 'M');
     setValue('input[name="nom"]', data.lastName);
     setValue('input[name="prenom"]', data.firstName);
@@ -78,7 +76,22 @@ async function fillFfbRegistration(data) {
     setValue("#representant_legal_mail", data.email);
 
     setValue('input[name="adresse[code_postal]"]', data.postalCode || "34000", true);
+
+    checkRadio('input[type="radio"][name="autorisation_legale"][value="1"]');
+    checkRadio('input[type="radio"][name="autorisation_utilisation_donnees"][value="1"]');
+    checkRadio('input[type="radio"][name="autorisation_offre_com"][value="0"]');
+    checkRadio('input[type="radio"][name="autorisation_newsletter"][value="0"]');
+
     await selectCommune(data.city || "MONTPELLIER");
+
+    const pays = 'select[name="ddn_lieu_pays"]';
+    const departement = 'select[name="id_departement_naissance"]';
+    const commune = 'select[name="id_commune_naissance"]';
+    selectValue(pays, '250');
+    await waitForSelectOption(departement, '35');
+    selectValue(departement, '35');
+    await waitForSelectOption(commune, '15250');
+    selectValue(commune, '15250');
 
     return {
       ok: true,
@@ -90,6 +103,46 @@ async function fillFfbRegistration(data) {
     return { ok: false, error: error.message };
   }
 }
+
+function selectValue(selector, value) {
+  const select = document.querySelector(selector);
+  select.value = value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function waitForSelectOption(selector, value, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const expectedValue = String(value);
+    const deadline = Date.now() + timeoutMs;
+    const timer = setInterval(check, 100);
+
+    check(); // Vérifie immédiatement, sans attendre le premier tick.
+
+    function check() {
+      const select = document.querySelector(selector);
+      const optionExists = select && !select.disabled &&
+          Array.from(select.options).some(option => option.value === expectedValue);
+
+      if (optionExists) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() >= deadline) {
+        clearInterval(timer);
+        reject(new Error(`L’option ${expectedValue} n’est pas apparue dans ${selector}`));
+      }
+    }
+  });
+}
+
+function checkRadio(selector) {
+  const radio = document.querySelector(selector);
+  if (!radio) {
+    console.warn(`Bouton radio introuvable : ${selector}`);
+    return;
+  }
+  if (!radio.checked) radio.click();
+}
+
 
 function setValue(selector, value, blur = false) {
   const element = document.querySelector(selector);
@@ -108,33 +161,54 @@ function setValue(selector, value, blur = false) {
   }
 }
 
-async function selectCommune(city) {
-  const select = document.querySelector('select[name="adresse[commune_liste]"]');
+function waitForCommuneOption(normalizedCity, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + timeoutMs;
+    const timer = setInterval(check, 200);
 
-  if (!select) {
-    throw new Error("Liste des communes introuvable.");
-  }
+    check();
 
-  const normalizedCity = normalizeText(city);
+    function check() {
+      const select = document.querySelector('select[name="adresse[commune_liste]"]');
+      const option = select && !select.disabled
+          ? Array.from(select.options).find(
+              (candidate) =>
+                  candidate.value &&
+                  normalizeText(candidate.textContent).includes(normalizedCity)
+          )
+          : undefined;
 
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    const option = Array.from(select.options).find((candidate) =>
-      normalizeText(candidate.textContent).includes(normalizedCity)
-    );
-
-    if (option) {
-      select.value = option.value;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-      return;
+      if (option) {
+        clearInterval(timer);
+        resolve({ select, option });
+      } else if (Date.now() >= deadline) {
+        clearInterval(timer);
+        resolve(null);
+      }
     }
+  });
+}
 
-    await sleep(200);
+async function selectCommune(city) {
+  const normalizedCity = normalizeText(city);
+  if (!normalizedCity) {
+    throw new Error("La commune est vide.");
   }
 
-  const freeText = document.querySelector('input[name="adresse[commune_libre]"]');
+  const match = await waitForCommuneOption(normalizedCity);
+
+  if (match) {
+    const { select, option } = match;
+    select.value = option.value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    return;
+  }
+
+  const freeTextSelector = 'input[name="adresse[commune_libre]"]';
+  const freeText = document.querySelector(freeTextSelector);
 
   if (freeText && !freeText.disabled) {
-    setValue('input[name="adresse[commune_libre]"]', city);
+    setValue(freeTextSelector, city);
     return;
   }
 
@@ -161,7 +235,7 @@ function extractUserId(pathname) {
 function extractExtension(imageUrl) {
   try {
     const pathname = new URL(imageUrl, window.location.href).pathname;
-    const match = pathname.match(/\.([a-zA-Z0-9]{2,5})$/);
+    const match = /\.([a-zA-Z0-9]{2,5})$/.exec(pathname);
     const extension = match?.[1]?.toLowerCase();
 
     if (["jpg", "jpeg", "png", "webp", "gif"].includes(extension)) {
