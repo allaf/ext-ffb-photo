@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FFBoxe - Outils club",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Télécharge les photos FFBoxe, synchronise les palmarès BA avec Google Sheets et remplit les inscriptions préparées.",
   "permissions": [
     "menus",
@@ -34,6 +34,12 @@
       "js": [
         "content.js"
       ]
+    },
+    {
+      "matches": [
+        "https://www-kombathub-pro.filesusr.com/*"
+      ],
+      "js": ["content-kombathub.js"]
     }
   ],
   "options_ui": {

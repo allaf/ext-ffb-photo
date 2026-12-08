@@ -248,12 +248,22 @@ async function fillPendingRegistration() {
     });
     const tab = tabs[0];
 
-    if (!tab?.id || !tab.url?.startsWith("https://extranet.ffboxe.com/")) {
-      return {ok: false, error: "Ouvre le formulaire d’inscription FFBoxe dans l’onglet actif."};
+    const isFfb = tab?.url?.startsWith("https://extranet.ffboxe.com/");
+    const isKombatHub = tab?.url?.startsWith("https://www-kombathub-pro.filesusr.com/");
+
+    if (tab?.id == null || (!isFfb && !isKombatHub)) {
+      return {
+        ok: false,
+        error: "Ouvre le formulaire FFBoxe ou KombatHub dans l’onglet actif."
+      };
+    }
+
+    if (isKombatHub) {
+      registration.licenseNumber = await readFfbLicenseNumber(registration.ffbProfileUrl);
     }
 
     const result = await browser.tabs.sendMessage(tab.id, {
-      type: "FILL_FFB_REGISTRATION",
+      type: isKombatHub ? "FILL_KOMBATHUB_REGISTRATION" : "FILL_FFB_REGISTRATION",
       registration
     });
 
@@ -263,7 +273,7 @@ async function fillPendingRegistration() {
 
     return result;
   } catch (error) {
-    console.error("Échec du remplissage de l’inscription FFBoxe", error);
+    console.error("Échec du remplissage de l’inscription", error);
     return { ok: false, error: error.message };
   }
 }
@@ -750,4 +760,40 @@ function getRpps(practitioner) {
       /^8\d{11}$/.test(value)
   );
   return nationalId?.value.slice(1);
+}
+
+
+async function readFfbLicenseNumber(profileUrl) {
+  if (!profileUrl) return "";
+
+  try {
+    const url = new URL(profileUrl);
+    const isFfbProfile = (page) =>
+        page.origin === "https://extranet.ffboxe.com" &&
+        /^\/personnes\/fiche\/[^/]+(?:\/|$)/.test(page.pathname);
+
+    if (!isFfbProfile(url)) return "";
+
+    const response = await fetch(url.href, {
+      credentials: "include",
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000)
+    });
+
+    if (!response.ok || !isFfbProfile(new URL(response.url))) return "";
+
+    const html = await response.text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const numbers = Array.from(
+        doc.querySelectorAll(
+            ".d-flex.align-items-center.justify-content-center > span.badge.badge-primary.mr-1"
+        ),
+        (badge) => badge.textContent.trim()
+    ).filter((value) => /^\d+$/.test(value));
+
+    return numbers.length === 1 ? numbers[0] : "";
+  } catch {
+    // Une fiche inaccessible ne doit pas bloquer le préremplissage.
+    return "";
+  }
 }
