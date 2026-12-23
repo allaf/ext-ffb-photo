@@ -797,3 +797,57 @@ async function readFfbLicenseNumber(profileUrl) {
     return "";
   }
 }
+
+
+// completion médecin
+browser.runtime.onMessage.addListener((message) => {
+  if (message?.type === "SUGGEST_RPPS_DOCTORS") {
+    return suggestRppsDoctors(message.query);
+  }
+  return undefined;
+});
+
+async function suggestRppsDoctors(rawQuery) {
+  const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
+  if (query.length < 3 || query.length > 80) return [];
+
+  const { ansApiKey } = await browser.storage.local.get({ ansApiKey: "" });
+  if (!ansApiKey) {
+    throw new Error("Renseigne la clé Annuaire Santé dans les préférences.");
+  }
+
+  const url = new URL("https://gateway.api.esante.gouv.fr/fhir/v2/Practitioner");
+  // Échappe les caractères spéciaux des paramètres de recherche FHIR.
+  url.searchParams.set("name:family", query.replace(/[\\,$|]/g, String.raw`\$&`));
+  url.searchParams.set("qualification-code", "10");
+  url.searchParams.set("_count", "10");
+
+  const response = await fetch(url, {
+    headers: {
+      "ESANTE-API-KEY": ansApiKey,
+      Accept: "application/fhir+json"
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(8000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Annuaire Santé : erreur HTTP ${response.status}.`);
+  }
+
+  const bundle = await response.json();
+  const suggestions = new Map();
+
+  for (const { resource } of bundle.entry ?? []) {
+    if (resource?.resourceType !== "Practitioner") continue;
+
+    const rpps = getRpps(resource);
+    const name = resource.name?.[0];
+    const label = [...(name?.given ?? []), name?.family]
+        .filter(Boolean).join(" ") || name?.text;
+
+    if (rpps && label) suggestions.set(rpps, { rpps, label });
+  }
+
+  return [...suggestions.values()].slice(0, 10);
+}

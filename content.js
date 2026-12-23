@@ -270,3 +270,97 @@ function extractExtension(imageUrl) {
 function sanitizeFilename(value) {
   return value.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
+
+
+// completion médecin
+const RPPS_DOCTOR_SELECTOR = 'input[type="text"][name$="_certificat_medecin"]';
+let rppsSuggestionTimer;
+let rppsSuggestionVersion = 0;
+let rppsSuggestionList;
+
+function closeRppsSuggestions() {
+  clearTimeout(rppsSuggestionTimer);
+  rppsSuggestionVersion += 1;
+  rppsSuggestionList?.remove();
+  rppsSuggestionList = undefined;
+}
+
+function setCertificateField(field, value) {
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+document.addEventListener("input", (event) => {
+  const doctor = event.target;
+  if (!(doctor instanceof HTMLInputElement) ||
+      !doctor.matches(RPPS_DOCTOR_SELECTOR)) return;
+
+  closeRppsSuggestions();
+  if (!event.isTrusted || event.isComposing) return;
+
+  const query = doctor.value.trim();
+  if (query.length < 3) return;
+
+  const rppsName = doctor.name.replace(/_certificat_medecin$/, "_certificat_rpps");
+  const selector = `input[name="${CSS.escape(rppsName)}"]`;
+  const scope = doctor.form || document;
+  if (!scope.querySelector(selector)) return;
+
+  const version = rppsSuggestionVersion;
+  rppsSuggestionTimer = setTimeout(async () => {
+    try {
+      const suggestions = await browser.runtime.sendMessage({
+        type: "SUGGEST_RPPS_DOCTORS",
+        query
+      });
+
+      if (version !== rppsSuggestionVersion || !doctor.isConnected) return;
+      if (!Array.isArray(suggestions) || !suggestions.length) return;
+
+      const list = document.createElement("div");
+      list.setAttribute("role", "group");
+      list.setAttribute("aria-label", "Suggestions de médecins");
+      list.style.cssText = "background:#fff;border:1px solid #bbb;padding:4px;";
+
+      for (const { label, rpps } of suggestions) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${label} — RPPS ${rpps}`;
+        button.style.cssText = "display:block;width:100%;text-align:left;";
+        button.addEventListener("click", () => {
+          closeRppsSuggestions();
+
+          const field = scope.querySelector(selector);
+          if (!field || field.disabled || field.readOnly || !doctor.isConnected) return;
+
+          setCertificateField(doctor, label);
+
+          // Le formulaire peut recréer le champ après le changement du médecin.
+          const currentField = scope.querySelector(selector);
+          if (currentField && !currentField.disabled && !currentField.readOnly) {
+            setCertificateField(currentField, rpps);
+          }
+        });
+        list.append(button);
+      }
+
+      rppsSuggestionList = list;
+      doctor.after(list);
+    } catch (error) {
+      if (version === rppsSuggestionVersion) {
+        console.warn("Autocomplétion RPPS indisponible :", error.message);
+      }
+    }
+  }, 400);
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (rppsSuggestionList?.contains(event.target) ||
+      event.target instanceof Element && event.target.matches(RPPS_DOCTOR_SELECTOR)) return;
+  closeRppsSuggestions();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeRppsSuggestions();
+});

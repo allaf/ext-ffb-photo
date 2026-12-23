@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "FFBoxe - Outils club",
-  "version": "0.9.0",
-  "description": "Télécharge les photos FFBoxe, synchronise les palmarès BA avec Google Sheets et remplit les inscriptions préparées.",
+  "version": "1.0.0",
+  "description": "Télécharge les photos FFBoxe, synchronise les palmarès BA avec Google Sheets,remplit les inscriptions préparées, recherche le RPPS",
   "permissions": [
     "menus",
     "downloads",
